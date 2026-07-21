@@ -1,18 +1,37 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Award, CreditCard } from 'lucide-react';
-import { useBundles } from '../lib/queries';
+import { useBundles, useProfile, useUpdateProfile } from '../lib/queries';
 import { openSettlements, tripTotal } from '../lib/derive';
 import { usePrefs, setPrefs } from '../lib/prefs';
+import { useSession } from '../lib/auth';
+import { DEMO_MODE } from '../lib/supabase';
 import { Avatar, Pill, SectionCard, StatCard } from '../components/ui';
 
 export default function ProfilePage() {
   const prefs = usePrefs();
+  const { session } = useSession();
+  const { data: profile } = useProfile();
+  const updateProfile = useUpdateProfile();
   const { data: bundles = [] } = useBundles();
-  const [name, setName] = useState(prefs.displayName);
+  const [name, setName] = useState(DEMO_MODE ? prefs.displayName : '');
   const [saved, setSaved] = useState(false);
 
+  // Authed: the input reflects the account profile once it loads.
+  useEffect(() => {
+    if (!DEMO_MODE && profile) setName(profile.displayName);
+  }, [profile]);
+
+  const displayName = DEMO_MODE
+    ? prefs.displayName
+    : profile?.displayName || session?.user.email || '';
+
   function save() {
-    setPrefs({ displayName: name.trim() });
+    const trimmed = name.trim();
+    if (DEMO_MODE) {
+      setPrefs({ displayName: trimmed });
+    } else {
+      updateProfile.mutate({ displayName: trimmed });
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 1800);
   }
@@ -35,12 +54,16 @@ export default function ProfilePage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center gap-4">
-        <Avatar name={prefs.displayName || '?'} size="lg" />
+        <Avatar name={displayName || '?'} size="lg" />
         <div>
           <h1 className="text-2xl font-bold tracking-tight">
-            {prefs.displayName || 'Your profile'}
+            {displayName || 'Your profile'}
           </h1>
-          <p className="text-sm text-stone-500">Session profile — no account needed in the demo.</p>
+          <p className="text-sm text-stone-500">
+            {DEMO_MODE
+              ? 'Session profile — no account needed in the demo.'
+              : session?.user.email}
+          </p>
         </div>
       </div>
 
@@ -58,8 +81,17 @@ export default function ProfilePage() {
           </button>
         </div>
         <p className="mt-2 text-xs text-stone-400">
-          Used for your avatar in the top bar. Stored only in this browser session.
+          {DEMO_MODE
+            ? 'Used for your avatar in the top bar. Stored only in this browser session.'
+            : 'Used for your avatar and as your member name on new trips. Synced to your account across devices.'}
         </p>
+        {updateProfile.isError && (
+          <p className="mt-2 text-sm text-red-600">
+            {updateProfile.error instanceof Error
+              ? updateProfile.error.message
+              : 'Could not save — try again'}
+          </p>
+        )}
       </SectionCard>
 
       <div className="grid gap-4 sm:grid-cols-3">

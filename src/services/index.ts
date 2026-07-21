@@ -1,9 +1,14 @@
 import type { DataService } from './dataService';
 import { WebStorageDataService } from './webStorageService';
+import { ApiDataService } from './apiDataService';
+import { DEMO_MODE } from '../lib/supabase';
 
-// Demo build: sessionStorage, so every browser session starts as a fresh demo.
-// Sprint 4 replaces this line with the Supabase implementation — nothing else
-// in the app should change.
-export const dataService: DataService = new WebStorageDataService(window.sessionStorage);
+// THE seam: demo mode (VITE_DEMO_MODE=true, or Supabase unconfigured) keeps
+// the sessionStorage service so the marketing demo never needs a login.
+// Otherwise every read/write goes through the Edge Function API.
+export const dataService: DataService = DEMO_MODE
+  ? new WebStorageDataService(window.sessionStorage)
+  : new ApiDataService();
 
 export type { DataService, CreateTripInput, AddExpenseInput } from './dataService';
+export { profileApi, type Profile } from './apiDataService';

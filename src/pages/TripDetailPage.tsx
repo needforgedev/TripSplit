@@ -3,16 +3,20 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  Check,
+  CheckCircle2,
   Copy,
   Download,
   Plus,
   ReceiptText,
+  RotateCcw,
   Trash2,
+  Undo2,
   Upload,
   UserPlus,
 } from 'lucide-react';
 import { dataService } from '../services';
-import { useExpenses, useTrip } from '../lib/queries';
+import { useExpenses, useSettlements, useTrip } from '../lib/queries';
 import { formatCents, parseAmountToCents } from '../domain/money';
 import { computeBalances, computeSettlements } from '../domain/balances';
 import { categoryTotals, tripStatus, tripTotal } from '../lib/derive';
@@ -28,7 +32,7 @@ import {
   SectionCard,
   StatusPill,
 } from '../components/ui';
-import type { Expense, Trip } from '../domain/types';
+import type { Expense, Settlement, SettlementRecord, Trip } from '../domain/types';
 
 const TABS = [
   ['overview', 'Overview'],
@@ -45,6 +49,7 @@ export default function TripDetailPage() {
   const { tripId } = useParams<{ tripId: string }>();
   const { data: trip, isLoading } = useTrip(tripId);
   const { data: expenses = [] } = useExpenses(tripId);
+  const { data: settlements = [] } = useSettlements(tripId);
   const [tab, setTab] = useState<TabId>('overview');
 
   if (isLoading) return <div className="skeleton h-64" />;
@@ -60,7 +65,7 @@ export default function TripDetailPage() {
   }
 
   const total = tripTotal(expenses);
-  const balances = computeBalances(trip.members, expenses);
+  const balances = computeBalances(trip.members, expenses, settlements);
   const outstanding = balances.filter((b) => b.netCents > 0).reduce((s, b) => s + b.netCents, 0);
 
   return (
@@ -132,9 +137,9 @@ export default function TripDetailPage() {
 
       {tab === 'overview' && <OverviewTab trip={trip} expenses={expenses} outstanding={outstanding} onGoTo={setTab} />}
       {tab === 'expenses' && <ExpensesTab trip={trip} expenses={expenses} />}
-      {tab === 'members' && <MembersTab trip={trip} expenses={expenses} />}
+      {tab === 'members' && <MembersTab trip={trip} expenses={expenses} settlements={settlements} />}
       {tab === 'budget' && <BudgetTab trip={trip} total={total} />}
-      {tab === 'settle' && <SettleTab trip={trip} expenses={expenses} />}
+      {tab === 'settle' && <SettleTab trip={trip} expenses={expenses} settlements={settlements} />}
       {tab === 'receipts' && (
         <EmptyState
           icon={Upload}
@@ -419,11 +424,19 @@ function ExpensesTab({ trip, expenses }: { trip: Trip; expenses: Expense[] }) {
 
 /* ---------- Members ---------- */
 
-function MembersTab({ trip, expenses }: { trip: Trip; expenses: Expense[] }) {
+function MembersTab({
+  trip,
+  expenses,
+  settlements,
+}: {
+  trip: Trip;
+  expenses: Expense[];
+  settlements: SettlementRecord[];
+}) {
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const balances = computeBalances(trip.members, expenses);
+  const balances = computeBalances(trip.members, expenses, settlements);
 
   const addMember = useMutation({
     mutationFn: (n: string) => dataService.addMember(trip.id, n),
@@ -612,25 +625,37 @@ function BudgetTab({ trip, total }: { trip: Trip; total: number }) {
 
 /* ---------- Settle ---------- */
 
-function SettleTab({ trip, expenses }: { trip: Trip; expenses: Expense[] }) {
+function SettleTab({
+  trip,
+  expenses,
+  settlements,
+}: {
+  trip: Trip;
+  expenses: Expense[];
+  settlements: SettlementRecord[];
+}) {
+  const queryClient = useQueryClient();
   const [copied, setCopied] = useState(false);
-  const settlements = computeSettlements(computeBalances(trip.members, expenses));
+  const suggestions = computeSettlements(computeBalances(trip.members, expenses, settlements));
   const memberName = (id: string) => trip.members.find((m) => m.id === id)?.name ?? 'Unknown';
 
-  if (settlements.length === 0) {
-    return (
-      <div className="card">
-        <EmptyState
-          icon={ReceiptText}
-          title="All settled up"
-          body="Nobody owes anything on this trip. 🎉"
-        />
-      </div>
-    );
-  }
+  const record = useMutation({
+    mutationFn: (s: Settlement) =>
+      dataService.recordSettlement({
+        tripId: trip.id,
+        fromMemberId: s.fromMemberId,
+        toMemberId: s.toMemberId,
+        amountCents: s.amountCents,
+      }),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  const unrecord = useMutation({
+    mutationFn: (settlementId: string) => dataService.deleteSettlement(trip.id, settlementId),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
 
   async function copySummary() {
-    const text = settlements
+    const text = suggestions
       .map(
         (s) =>
           `${memberName(s.fromMemberId)} pays ${memberName(s.toMemberId)} ${formatCents(s.amountCents, trip.currency)}`,
@@ -647,34 +672,100 @@ function SettleTab({ trip, expenses }: { trip: Trip; expenses: Expense[] }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
-      <p className="text-sm text-stone-500">
-        {settlements.length} {settlements.length === 1 ? 'payment settles' : 'payments settle'} the
-        whole trip:
-      </p>
-      <div className="card divide-y divide-stone-100">
-        {settlements.map((s, i) => (
-          <div key={i} className="flex items-center justify-between gap-3 p-4">
-            <span className="flex items-center gap-2 text-sm">
-              <Avatar name={memberName(s.fromMemberId)} size="sm" />
-              <span className="font-semibold">{memberName(s.fromMemberId)}</span>
-              <span className="text-stone-400" aria-hidden>
-                →
-              </span>
-              <Avatar name={memberName(s.toMemberId)} size="sm" />
-              <span className="font-semibold">{memberName(s.toMemberId)}</span>
-            </span>
-            <span className="font-semibold tabular-nums">
-              {formatCents(s.amountCents, trip.currency)}
-            </span>
+      {suggestions.length === 0 ? (
+        <div className="card">
+          <EmptyState
+            icon={ReceiptText}
+            title="All settled up"
+            body={
+              settlements.length > 0
+                ? 'Every payment is recorded — nobody owes anything. 🎉'
+                : 'Nobody owes anything on this trip. 🎉'
+            }
+          />
+        </div>
+      ) : (
+        <>
+          <p className="text-sm text-stone-500">
+            {suggestions.length} {suggestions.length === 1 ? 'payment settles' : 'payments settle'}{' '}
+            the whole trip — mark each one paid when the money changes hands:
+          </p>
+          <div className="card divide-y divide-stone-100">
+            {suggestions.map((s, i) => (
+              <div key={i} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <span className="flex items-center gap-2 text-sm">
+                  <Avatar name={memberName(s.fromMemberId)} size="sm" />
+                  <span className="font-semibold">{memberName(s.fromMemberId)}</span>
+                  <span className="text-stone-400" aria-hidden>
+                    →
+                  </span>
+                  <Avatar name={memberName(s.toMemberId)} size="sm" />
+                  <span className="font-semibold">{memberName(s.toMemberId)}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="font-semibold tabular-nums">
+                    {formatCents(s.amountCents, trip.currency)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={record.isPending}
+                    onClick={() => record.mutate(s)}
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                  >
+                    <Check className="size-3.5" aria-hidden /> Mark paid
+                  </button>
+                </span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <button type="button" onClick={copySummary} className="btn-secondary w-full">
-        <Copy className="size-4" aria-hidden />
-        {copied ? 'Copied' : 'Copy payment summary'}
-      </button>
+          <button type="button" onClick={copySummary} className="btn-secondary w-full">
+            <Copy className="size-4" aria-hidden />
+            {copied ? 'Copied' : 'Copy payment summary'}
+          </button>
+        </>
+      )}
+
+      {settlements.length > 0 && (
+        <SectionCard title="Recorded payments">
+          <ul className="divide-y divide-stone-100">
+            {settlements.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <span className="flex items-center gap-2 text-sm">
+                  <Avatar name={memberName(s.fromMemberId)} size="sm" />
+                  <span className="font-medium">{memberName(s.fromMemberId)}</span>
+                  <span className="text-stone-400" aria-hidden>
+                    →
+                  </span>
+                  <Avatar name={memberName(s.toMemberId)} size="sm" />
+                  <span className="font-medium">{memberName(s.toMemberId)}</span>
+                  <span className="text-xs text-stone-400">{s.createdAt.slice(0, 10)}</span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="font-semibold tabular-nums">
+                    {formatCents(s.amountCents, trip.currency)}
+                  </span>
+                  <Pill tone="emerald">paid</Pill>
+                  <button
+                    type="button"
+                    aria-label="Remove this recorded payment"
+                    disabled={unrecord.isPending}
+                    onClick={() => {
+                      if (window.confirm('Remove this recorded payment?')) unrecord.mutate(s.id);
+                    }}
+                    className="btn-ghost px-2 text-stone-400 hover:text-red-600"
+                  >
+                    <Undo2 className="size-4" aria-hidden />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
+
       <p className="text-center text-xs text-stone-400">
-        Payment links via Stripe arrive in Phase 2 — for now, copy and share.
+        Payment links via Stripe arrive in Phase 2 — for now, pay however you like and mark it
+        paid here.
       </p>
     </div>
   );
@@ -713,6 +804,15 @@ function SettingsTab({ trip, expenses }: { trip: Trip; expenses: Expense[] }) {
       navigate('/trips');
     },
   });
+  const closed = Boolean(trip.closedAt);
+  const toggleStatus = useMutation({
+    mutationFn: () => dataService.updateTrip(trip.id, { closed: !closed }),
+    onSuccess: () => {
+      queryClient.invalidateQueries();
+      setError(null);
+    },
+    onError: (err) => setError(err instanceof Error ? err.message : String(err)),
+  });
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -746,6 +846,31 @@ function SettingsTab({ trip, expenses }: { trip: Trip; expenses: Expense[] }) {
           <button type="button" onClick={() => update.mutate()} className="btn-primary">
             {saved ? 'Saved' : 'Save changes'}
           </button>
+
+          <div className="border-t border-stone-100 pt-4">
+            <p className="text-sm font-semibold text-stone-900">Trip status</p>
+            <p className="mt-1 text-xs text-stone-500">
+              {closed
+                ? `Manually marked completed on ${trip.closedAt!.slice(0, 10)}. Reopen to let the dates decide again.`
+                : 'The status follows the trip dates automatically — or end the trip early here.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => toggleStatus.mutate()}
+              disabled={toggleStatus.isPending}
+              className="btn-secondary mt-3"
+            >
+              {closed ? (
+                <>
+                  <RotateCcw className="size-4" aria-hidden /> Reopen trip
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="size-4" aria-hidden /> Mark trip as completed
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </SectionCard>
 

@@ -1,14 +1,26 @@
 import { useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import { usePrefs, setPrefs } from '../lib/prefs';
+import { useProfile, useUpdateProfile } from '../lib/queries';
+import { DEMO_MODE } from '../lib/supabase';
 import { Pill, SectionCard } from '../components/ui';
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD'];
 
 export default function SettingsPage() {
   const prefs = usePrefs();
+  const { data: profile } = useProfile();
+  const updateProfile = useUpdateProfile();
   const [workspace, setWorkspace] = useState(prefs.workspaceName);
   const [saved, setSaved] = useState(false);
+
+  const currency = DEMO_MODE ? prefs.defaultCurrency : (profile?.defaultCurrency ?? 'USD');
+
+  function changeCurrency(next: string) {
+    // Mirror into local prefs either way so the new-trip wizard default follows.
+    setPrefs({ defaultCurrency: next });
+    if (!DEMO_MODE) updateProfile.mutate({ defaultCurrency: next });
+  }
 
   function saveWorkspace() {
     setPrefs({ workspaceName: workspace.trim() });
@@ -67,8 +79,8 @@ export default function SettingsPage() {
             <span className="label">Default currency for new trips</span>
             <select
               className="input"
-              value={prefs.defaultCurrency}
-              onChange={(e) => setPrefs({ defaultCurrency: e.target.value })}
+              value={currency}
+              onChange={(e) => changeCurrency(e.target.value)}
             >
               {CURRENCIES.map((c) => (
                 <option key={c} value={c}>
@@ -76,6 +88,9 @@ export default function SettingsPage() {
                 </option>
               ))}
             </select>
+            {!DEMO_MODE && (
+              <p className="mt-1.5 text-xs text-stone-400">Saved to your account.</p>
+            )}
           </label>
         </div>
       </SectionCard>
@@ -110,6 +125,7 @@ export default function SettingsPage() {
         </ul>
       </SectionCard>
 
+      {DEMO_MODE && (
       <SectionCard title="Data">
         <div className="space-y-3">
           <button type="button" onClick={exportJson} className="btn-secondary w-full justify-start">
@@ -130,11 +146,12 @@ export default function SettingsPage() {
             </button>
           </div>
           <p className="text-xs text-stone-400">
-            Demo build: data lives in sessionStorage only. Accounts, sync and team permissions
-            arrive with Supabase in Phase 2.
+            Demo build: data lives in sessionStorage only. Sign in on the real build to sync
+            trips across devices.
           </p>
         </div>
       </SectionCard>
+      )}
     </div>
   );
 }

@@ -10,7 +10,16 @@ export interface MemberBalance {
   netCents: number;
 }
 
-export function computeBalances(members: Member[], expenses: Expense[]): MemberBalance[] {
+/**
+ * paidCents/owedCents reflect expenses only; recorded payments (money members
+ * actually handed each other) adjust netCents — payer up, recipient down —
+ * so settled-up members net to zero and partial payments shrink what's left.
+ */
+export function computeBalances(
+  members: Member[],
+  expenses: Expense[],
+  payments: Settlement[] = [],
+): MemberBalance[] {
   const byId = new Map<string, MemberBalance>(
     members.map((m) => [m.id, { memberId: m.id, paidCents: 0, owedCents: 0, netCents: 0 }]),
   );
@@ -24,6 +33,12 @@ export function computeBalances(members: Member[], expenses: Expense[]): MemberB
   }
   for (const balance of byId.values()) {
     balance.netCents = balance.paidCents - balance.owedCents;
+  }
+  for (const payment of payments) {
+    const from = byId.get(payment.fromMemberId);
+    const to = byId.get(payment.toMemberId);
+    if (from) from.netCents += payment.amountCents;
+    if (to) to.netCents -= payment.amountCents;
   }
   return members.map((m) => byId.get(m.id)!);
 }

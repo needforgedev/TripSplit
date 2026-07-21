@@ -1,6 +1,8 @@
 import { Route, Routes } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
 import LandingPage from './pages/LandingPage';
+import LoginPage from './pages/LoginPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import DashboardPage from './pages/DashboardPage';
 import TripsPage from './pages/TripsPage';
 import NewTripPage from './pages/NewTripPage';
@@ -21,6 +23,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<AppLayout />}>
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/trips" element={<TripsPage />} />

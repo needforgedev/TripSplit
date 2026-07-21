@@ -98,6 +98,42 @@ describe('computeSettlements', () => {
     ).toEqual([]);
   });
 
+  it('a recorded payment zeroes out the payer and reduces the creditor', () => {
+    const balances = computeBalances(
+      members,
+      [
+        expense('alice', 9000, [
+          ['alice', 3000],
+          ['bob', 3000],
+          ['carol', 3000],
+        ]),
+      ],
+      [{ fromMemberId: 'bob', toMemberId: 'alice', amountCents: 3000 }],
+    );
+    expect(balances.find((b) => b.memberId === 'bob')?.netCents).toBe(0);
+    expect(balances.find((b) => b.memberId === 'alice')?.netCents).toBe(3000);
+    // Only carol's payment remains suggested.
+    expect(computeSettlements(balances)).toEqual([
+      { fromMemberId: 'carol', toMemberId: 'alice', amountCents: 3000 },
+    ]);
+  });
+
+  it('a partial payment shrinks the remaining suggestion', () => {
+    const balances = computeBalances(
+      members,
+      [
+        expense('alice', 6000, [
+          ['alice', 3000],
+          ['bob', 3000],
+        ]),
+      ],
+      [{ fromMemberId: 'bob', toMemberId: 'alice', amountCents: 1000 }],
+    );
+    expect(computeSettlements(balances)).toEqual([
+      { fromMemberId: 'bob', toMemberId: 'alice', amountCents: 2000 },
+    ]);
+  });
+
   it('settlement totals exactly cancel all balances', () => {
     const balances = computeBalances(members, [
       expense('alice', 10001, [

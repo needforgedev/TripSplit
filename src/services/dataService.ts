@@ -1,4 +1,12 @@
-import type { Expense, ExpenseCategory, Member, Split, SplitMethod, Trip } from '../domain/types';
+import type {
+  Expense,
+  ExpenseCategory,
+  Member,
+  SettlementRecord,
+  Split,
+  SplitMethod,
+  Trip,
+} from '../domain/types';
 
 export interface CreateTripInput {
   name: string;
@@ -11,7 +19,17 @@ export interface CreateTripInput {
 
 export type UpdateTripPatch = Partial<
   Pick<Trip, 'name' | 'currency' | 'startDate' | 'endDate' | 'budgetCents'>
->;
+> & {
+  /** true = mark the trip completed now; false = reopen (status follows dates again). */
+  closed?: boolean;
+};
+
+export interface RecordSettlementInput {
+  tripId: string;
+  fromMemberId: string;
+  toMemberId: string;
+  amountCents: number;
+}
 
 export interface AddExpenseInput {
   tripId: string;
@@ -41,4 +59,7 @@ export interface DataService {
   listExpenses(tripId: string): Promise<Expense[]>;
   addExpense(input: AddExpenseInput): Promise<Expense>;
   deleteExpense(tripId: string, expenseId: string): Promise<void>;
+  listSettlements(tripId: string): Promise<SettlementRecord[]>;
+  recordSettlement(input: RecordSettlementInput): Promise<SettlementRecord>;
+  deleteSettlement(tripId: string, settlementId: string): Promise<void>;
 }

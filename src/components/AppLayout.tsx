@@ -1,5 +1,13 @@
 import { useState, type FormEvent } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  Link,
+  Navigate,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import {
   Bell,
   CalendarRange,
@@ -8,6 +16,7 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   Lightbulb,
+  LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   Plane,
@@ -15,10 +24,13 @@ import {
   ReceiptText,
   Search,
   Settings,
+  User,
   UserPlus,
 } from 'lucide-react';
-import { useBundles } from '../lib/queries';
+import { useBundles, useProfile } from '../lib/queries';
 import { usePrefs } from '../lib/prefs';
+import { useAuth, useSession } from '../lib/auth';
+import { DEMO_MODE } from '../lib/supabase';
 import { Avatar } from './ui';
 
 const NAV = [
@@ -42,6 +54,19 @@ export default function AppLayout() {
     () => window.sessionStorage.getItem('tripsplit:sidebar') === 'collapsed',
   );
   const location = useLocation();
+  const { session, loading } = useSession();
+
+  // Signed-out users never see the app (demo mode skips auth entirely).
+  if (!DEMO_MODE) {
+    if (loading) {
+      return (
+        <div className="grid min-h-dvh place-items-center bg-stone-50">
+          <div className="skeleton h-28 w-72" />
+        </div>
+      );
+    }
+    if (!session) return <Navigate to="/login" replace />;
+  }
 
   function toggleSidebar() {
     const next = !collapsed;
@@ -150,8 +175,14 @@ function TopBar() {
   const { tripId } = useParams();
   const { data: bundles = [] } = useBundles();
   const prefs = usePrefs();
+  const { session } = useSession();
+  const { data: profile } = useProfile();
   const [query, setQuery] = useState('');
   const [copied, setCopied] = useState(false);
+
+  const displayName = DEMO_MODE
+    ? prefs.displayName
+    : profile?.displayName || session?.user.email || '';
 
   function submitSearch(e: FormEvent) {
     e.preventDefault();
@@ -210,11 +241,70 @@ function TopBar() {
           <Link to="/notifications" className="btn-ghost" aria-label="Notifications">
             <Bell className="size-[18px]" aria-hidden />
           </Link>
-          <Link to="/profile" aria-label="Your profile">
-            <Avatar name={prefs.displayName || '?'} />
-          </Link>
+          <AccountMenu displayName={displayName} email={session?.user.email} />
         </div>
       </div>
     </header>
+  );
+}
+
+function AccountMenu({ displayName, email }: { displayName: string; email?: string }) {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const { signOut } = useAuth();
+
+  if (DEMO_MODE) {
+    return (
+      <Link to="/profile" aria-label="Your profile">
+        <Avatar name={displayName || '?'} />
+      </Link>
+    );
+  }
+
+  async function handleSignOut() {
+    setOpen(false);
+    await signOut();
+    navigate('/login');
+  }
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-label="Account menu"
+        aria-expanded={open}
+        className="flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+      >
+        <Avatar name={displayName || '?'} />
+      </button>
+      {open && (
+        <>
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="fixed inset-0 z-10 cursor-default"
+            onClick={() => setOpen(false)}
+          />
+          <div className="card absolute right-0 z-20 mt-2 w-60 p-2">
+            <p className="truncate px-3 pt-2 pb-1 text-xs text-stone-400">{email}</p>
+            <Link
+              to="/profile"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
+            >
+              <User className="size-4" aria-hidden /> Profile
+            </Link>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50"
+            >
+              <LogOut className="size-4" aria-hidden /> Sign out
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

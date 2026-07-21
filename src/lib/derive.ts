@@ -1,12 +1,13 @@
 import { computeBalances, computeSettlements } from '../domain/balances';
 import { formatCents } from '../domain/money';
-import type { Expense, Settlement, Trip } from '../domain/types';
+import type { Expense, Settlement, SettlementRecord, Trip } from '../domain/types';
 import { CATEGORIES, type CategoryMeta } from '../ui/categories';
 
-/** A trip plus its expenses — the unit most pages work with. */
+/** A trip plus its expenses and recorded payments — the unit most pages work with. */
 export interface TripBundle {
   trip: Trip;
   expenses: Expense[];
+  settlements: SettlementRecord[];
 }
 
 export const tripTotal = (expenses: Expense[]): number =>
@@ -19,6 +20,8 @@ export function todayIso(): string {
 }
 
 export function tripStatus(trip: Trip, today = todayIso()): TripStatus {
+  // Manual "mark completed" always wins over the date-based status.
+  if (trip.closedAt) return 'past';
   if (!trip.startDate) return 'unscheduled';
   const end = trip.endDate ?? trip.startDate;
   if (today < trip.startDate) return 'upcoming';
@@ -76,8 +79,8 @@ export interface OpenSettlement {
 }
 
 export function openSettlements(bundles: TripBundle[]): OpenSettlement[] {
-  return bundles.flatMap(({ trip, expenses }) =>
-    computeSettlements(computeBalances(trip.members, expenses)).map((settlement) => ({
+  return bundles.flatMap(({ trip, expenses, settlements }) =>
+    computeSettlements(computeBalances(trip.members, expenses, settlements)).map((settlement) => ({
       trip,
       settlement,
     })),
@@ -87,9 +90,9 @@ export function openSettlements(bundles: TripBundle[]): OpenSettlement[] {
 /** Total money currently in motion: the sum of positive nets across all trips. */
 export function outstandingTotal(bundles: TripBundle[]): number {
   return bundles.reduce(
-    (sum, { trip, expenses }) =>
+    (sum, { trip, expenses, settlements }) =>
       sum +
-      computeBalances(trip.members, expenses)
+      computeBalances(trip.members, expenses, settlements)
         .filter((b) => b.netCents > 0)
         .reduce((s, b) => s + b.netCents, 0),
     0,

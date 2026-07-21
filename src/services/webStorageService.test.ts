@@ -176,4 +176,80 @@ describe('WebStorageDataService', () => {
     storage.setItem('tripsplit:v1', '{not json');
     expect(await service.listTrips()).toEqual([]);
   });
+
+  it('records, lists and deletes settlements', async () => {
+    const trip = await createSampleTrip();
+    const [alice, bob] = trip.members;
+    const s = await service.recordSettlement({
+      tripId: trip.id,
+      fromMemberId: bob.id,
+      toMemberId: alice.id,
+      amountCents: 1500,
+    });
+    expect((await service.listSettlements(trip.id)).map((x) => x.id)).toEqual([s.id]);
+    await service.deleteSettlement(trip.id, s.id);
+    expect(await service.listSettlements(trip.id)).toEqual([]);
+  });
+
+  it('rejects invalid settlements', async () => {
+    const trip = await createSampleTrip();
+    const [alice, bob] = trip.members;
+    await expect(
+      service.recordSettlement({
+        tripId: trip.id,
+        fromMemberId: alice.id,
+        toMemberId: alice.id,
+        amountCents: 100,
+      }),
+    ).rejects.toThrow('cannot pay themselves');
+    await expect(
+      service.recordSettlement({
+        tripId: trip.id,
+        fromMemberId: bob.id,
+        toMemberId: 'not-a-member',
+        amountCents: 100,
+      }),
+    ).rejects.toThrow('belong to this trip');
+    await expect(
+      service.recordSettlement({
+        tripId: trip.id,
+        fromMemberId: bob.id,
+        toMemberId: alice.id,
+        amountCents: 0,
+      }),
+    ).rejects.toThrow('positive');
+  });
+
+  it('blocks removing a member who is part of recorded payments', async () => {
+    const trip = await createSampleTrip();
+    const [alice, bob] = trip.members;
+    await service.recordSettlement({
+      tripId: trip.id,
+      fromMemberId: bob.id,
+      toMemberId: alice.id,
+      amountCents: 500,
+    });
+    await expect(service.removeMember(trip.id, bob.id)).rejects.toThrow('recorded payments');
+  });
+
+  it('deleting a trip deletes its settlements', async () => {
+    const trip = await createSampleTrip();
+    const [alice, bob] = trip.members;
+    await service.recordSettlement({
+      tripId: trip.id,
+      fromMemberId: bob.id,
+      toMemberId: alice.id,
+      amountCents: 500,
+    });
+    await service.deleteTrip(trip.id);
+    expect(await service.listSettlements(trip.id)).toEqual([]);
+  });
+
+  it('marks a trip completed and reopens it via the closed patch', async () => {
+    const trip = await createSampleTrip();
+    const closedTrip = await service.updateTrip(trip.id, { closed: true });
+    expect(closedTrip.closedAt).toBeTruthy();
+    const reopened = await service.updateTrip(trip.id, { closed: false });
+    expect(reopened.closedAt).toBeUndefined();
+  });
 });

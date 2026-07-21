@@ -49,10 +49,11 @@ export default function TripsPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {sorted.map(({ trip, expenses }) => {
+        {sorted.map((bundle) => {
+          const { trip, expenses } = bundle;
           const status = tripStatus(trip);
           const total = tripTotal(expenses);
-          const outstanding = outstandingTotal([{ trip, expenses }]);
+          const outstanding = outstandingTotal([bundle]);
           const overBudget = trip.budgetCents !== undefined && total > trip.budgetCents;
           return (
             <Link key={trip.id} to={`/trips/${trip.id}`} className="card card-hover flex flex-col p-5">

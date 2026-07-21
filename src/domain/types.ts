@@ -15,6 +15,8 @@ export interface Trip {
   endDate?: string;
   /** Optional trip budget, integer cents. */
   budgetCents?: number;
+  /** Set when the trip was manually marked completed (overrides date-based status). */
+  closedAt?: string;
   createdAt: string;
   members: Member[];
 }
@@ -57,4 +59,12 @@ export interface Settlement {
   fromMemberId: string;
   toMemberId: string;
   amountCents: number;
+}
+
+/** A payment that actually happened, recorded by the group ("mark as paid"). */
+export interface SettlementRecord extends Settlement {
+  id: string;
+  tripId: string;
+  /** ISO timestamp. */
+  createdAt: string;
 }
